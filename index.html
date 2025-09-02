@@ -1,0 +1,387 @@
+
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Panel Analítico de Ventas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    :root { --bg:#0f172a; --card:#111827; --muted:#94a3b8; --text:#e5e7eb; --accent:#22d3ee; }
+    *{ box-sizing:border-box }
+    body{ margin:0; font-family:Inter,system-ui,Segoe UI,Roboto,Arial; background:var(--bg); color:var(--text); }
+    header{ padding:16px 24px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; border-bottom:1px solid #1f2937 }
+    header h1{ margin:0; font-size:20px; font-weight:700 }
+    .uploader{ display:flex; align-items:center; gap:10px; }
+    .uploader input[type=file]{ padding:8px; background:#0b1220; border:1px dashed #334155; border-radius:10px; color:var(--muted); }
+    .controls{ display:flex; flex-wrap:wrap; gap:10px; margin-left:auto }
+    .control{ background:var(--card); border:1px solid #1f2937; border-radius:12px; padding:8px 10px; display:flex; gap:8px; align-items:center }
+    .control label{ font-size:12px; color:var(--muted) }
+    .control input, .control select{ background:#0b1220; color:var(--text); border:1px solid #233047; border-radius:8px; padding:6px 8px }
+    .container{ padding:18px; display:grid; grid-template-columns:repeat(12,1fr); gap:16px; }
+    .card{ background:var(--card); border:1px solid #1f2937; border-radius:16px; padding:14px; box-shadow: 0 0 0 1px rgba(0,0,0,.2) inset; }
+    .kpis{ grid-column:1/-1; display:grid; grid-template-columns:repeat(4,1fr); gap:16px; }
+    .kpi h3{ margin:0; font-size:12px; color:var(--muted); }
+    .kpi .value{ font-size:24px; font-weight:700; margin-top:6px }
+    .grid-6{ grid-column:span 6 }
+    .grid-4{ grid-column:span 4 }
+    .grid-8{ grid-column:span 8 }
+    .grid-12{ grid-column:1/-1 }
+    canvas{ width:100% !important; height:340px !important; }
+    #heatmap{ width:100%; height:400px; }
+    footer{ padding:16px 24px; border-top:1px solid #1f2937; display:flex; gap:16px; flex-wrap:wrap }
+    a.download{ background:#0ea5e9; color:#00111a; padding:10px 14px; border-radius:10px; font-weight:600; text-decoration:none }
+    .pill{ color:#0ea5e9; font-weight:700 }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Panel Analítico de Ventas <span class="pill">• Interactivo</span></h1>
+    <div class="uploader">
+      <input id="fileInput" type="file" accept=".json,application/json"/>
+      <button id="loadDemo" class="a download" style="background:#22d3ee;">Cargar demo</button>
+    </div>
+    <div class="controls">
+      <div class="control"><label>Desde</label><input type="date" id="fromDate"></div>
+      <div class="control"><label>Hasta</label><input type="date" id="toDate"></div>
+      <div class="control"><label>Sucursal</label><select id="sucursal" multiple size="1"></select></div>
+      <div class="control"><label>Categoría</label><select id="categoria" multiple size="1"></select></div>
+      <div class="control"><label>Vendedor</label><select id="vendedor" multiple size="1"></select></div>
+      <div class="control"><label>Método de pago</label><select id="metodo" multiple size="1"></select></div>
+      <button id="reset" class="a download" style="background:#64748b;">Reset</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="kpis">
+      <div class="card kpi"><h3>Ingresos totales</h3><div id="kpi_ingresos" class="value">—</div></div>
+      <div class="card kpi"><h3>Unidades vendidas</h3><div id="kpi_unidades" class="value">—</div></div>
+      <div class="card kpi"><h3>Ticket promedio</h3><div id="kpi_ticket" class="value">—</div></div>
+      <div class="card kpi"><h3># de ventas</h3><div id="kpi_ventas" class="value">—</div></div>
+    </section>
+
+    <section class="card grid-8">
+      <h3 style="margin:0 0 8px 0;color:var(--muted)">1) Ventas diarias (ingresos)</h3>
+      <canvas id="chartVentasDiarias"></canvas>
+    </section>
+
+    <section class="card grid-4">
+      <h3 style="margin:0 0 8px 0;color:var(--muted)">2) Ventas por categoría</h3>
+      <canvas id="chartCategoria"></canvas>
+    </section>
+
+    <section class="card grid-8">
+      <h3 style="margin:0 0 8px 0;color:var(--muted)">3) Ventas por sucursal</h3>
+      <canvas id="chartSucursal"></canvas>
+    </section>
+
+    <section class="card grid-4">
+      <h3 style="margin:0 0 8px 0;color:var(--muted)">4) Distribución por método de pago</h3>
+      <canvas id="chartMetodo"></canvas>
+    </section>
+
+    <section class="card grid-6">
+      <h3 style="margin:0 0 8px 0;color:var(--muted)">5) Top 10 productos por ingresos</h3>
+      <canvas id="chartTopProductos"></canvas>
+    </section>
+
+    <section class="card grid-6">
+      <h3 style="margin:0 0 8px 0;color:var(--muted)">6) Ticket promedio mensual</h3>
+      <canvas id="chartTicketMensual"></canvas>
+    </section>
+
+    <section class="card grid-12">
+      <h3 style="margin:0 0 8px 0;color:var(--muted)">7) Mapa de calor: día vs hora (número de ventas)</h3>
+      <div id="heatmap"></div>
+    </section>
+  </main>
+
+  <footer>
+    <a class="download" id="downloadPanel" download="panel_ventas.html">Descargar HTML del panel</a>
+    <a class="download" id="downloadJSON" download="ventas.json">Descargar JSON</a>
+  </footer>
+
+<script>
+let rawData = [];
+let filtered = [];
+
+// Charts refs
+let charts = {};
+
+// Helpers
+const money = n => new Intl.NumberFormat('es-MX', { style:'currency', currency:'MXN' }).format(n ?? 0);
+const number = n => new Intl.NumberFormat('es-MX').format(n ?? 0);
+
+function parseDate(s){
+  // Admite ISO o 'YYYY-MM-DD HH:mm:ss' o similares
+  const d = new Date(s);
+  if (!isNaN(d)) return d;
+  // Intento manual si viene con '/' o sin huso
+  const parts = s.match(/(\d{4})[-\/]?(\d{2})[-\/]?(\d{2})[ T]?(\d{2})?:?(\d{2})?:?(\d{2})?/);
+  if(parts){
+    const [_, Y, M, D, h='0', m='0', sec='0'] = parts;
+    return new Date(+Y, +M-1, +D, +h, +m, +sec);
+  }
+  return new Date(NaN);
+}
+
+function unique(arr){ return Array.from(new Set(arr)); }
+function sum(arr){ return arr.reduce((a,b)=>a+(+b||0),0); }
+function groupBy(arr, keyFn){
+  return arr.reduce((acc,x)=>{
+    const k = keyFn(x);
+    (acc[k] ||= []).push(x);
+    return acc;
+  }, {});
+}
+
+function applyFilters(){
+  const f = document.getElementById('fromDate').value;
+  const t = document.getElementById('toDate').value;
+  const sel = id => Array.from(document.getElementById(id).selectedOptions).map(o=>o.value);
+  const suc = sel('sucursal');
+  const cat = sel('categoria');
+  const ven = sel('vendedor');
+  const met = sel('metodo');
+
+  filtered = rawData.filter(r=>{
+    const d = parseDate(r.FechaHora);
+    const inDate = (!f || d >= new Date(f)) && (!t || d <= new Date(t+'T23:59:59'));
+    const inSuc = !suc.length || suc.includes(r.Sucursal);
+    const inCat = !cat.length || cat.includes(r['Categoría']);
+    const inVen = !ven.length || ven.includes(r.Vendedor);
+    const inMet = !met.length || met.includes(r.MetodoPago);
+    return inDate && inSuc && inCat && inVen && inMet;
+  });
+
+  updateAll();
+}
+
+function populateFilters(data){
+  const setOpts = (id, values)=>{
+    const el = document.getElementById(id);
+    el.innerHTML = '';
+    unique(values).sort().forEach(v=>{
+      const opt = document.createElement('option');
+      opt.value = v; opt.textContent = v;
+      el.appendChild(opt);
+    });
+  };
+  setOpts('sucursal', data.map(r=>r.Sucursal));
+  setOpts('categoria', data.map(r=>r['Categoría']));
+  setOpts('vendedor', data.map(r=>r.Vendedor));
+  setOpts('metodo', data.map(r=>r.MetodoPago));
+}
+
+function computeKPIs(data){
+  const ingresos = sum(data.map(r=> +r.Total || (+r.Precio||0) * (+r.Cantidad||0)));
+  const unidades = sum(data.map(r=> +r.Cantidad || 0));
+  const ventas = data.length;
+  const ticket = ventas ? (ingresos/ventas) : 0;
+  document.getElementById('kpi_ingresos').textContent = money(ingresos);
+  document.getElementById('kpi_unidades').textContent = number(unidades);
+  document.getElementById('kpi_ventas').textContent = number(ventas);
+  document.getElementById('kpi_ticket').textContent = money(ticket);
+}
+
+function ensureChart(id, config){
+  if (charts[id]) charts[id].destroy();
+  const ctx = document.getElementById(id).getContext('2d');
+  charts[id] = new Chart(ctx, config);
+}
+
+function chartVentasDiarias(data){
+  const byDay = groupBy(data, r=>{
+    const d = parseDate(r.FechaHora);
+    return isNaN(d) ? 'Fecha inválida' : d.toISOString().slice(0,10);
+  });
+  const entries = Object.entries(byDay).map(([k,arr])=>[k, sum(arr.map(r=> +r.Total || (+r.Precio||0) * (+r.Cantidad||0)))])
+                     .filter(([k,_])=>k!=='Fecha inválida')
+                     .sort((a,b)=>a[0].localeCompare(b[0]));
+  const labels = entries.map(e=>e[0]);
+  const values = entries.map(e=>e[1]);
+  ensureChart('chartVentasDiarias', {
+    type:'line',
+    data:{ labels, datasets:[{ label:'Ingresos', data:values, tension:.25, fill:false }]},
+    options:{ responsive:true, plugins:{ legend:{ display:true }}, scales:{ x:{ ticks:{ color:'#94a3b8' }}, y:{ ticks:{ color:'#94a3b8' }}} }
+  });
+}
+
+function chartCategoria(data){
+  const byCat = groupBy(data, r=> r['Categoría']);
+  const labels = Object.keys(byCat);
+  const values = labels.map(k=> sum(byCat[k].map(r=> +r.Total || (+r.Precio||0) * (+r.Cantidad||0))));
+  ensureChart('chartCategoria', {
+    type:'bar',
+    data:{ labels, datasets:[{ label:'Ingresos', data:values }]},
+    options:{ indexAxis:'x', plugins:{ legend:{display:false} }, scales:{ x:{ ticks:{ color:'#94a3b8' }}, y:{ ticks:{ color:'#94a3b8' }}} }
+  });
+}
+
+function chartSucursal(data){
+  const by = groupBy(data, r=> r.Sucursal);
+  const labels = Object.keys(by);
+  const values = labels.map(k=> sum(by[k].map(r=> +r.Total || (+r.Precio||0) * (+r.Cantidad||0))));
+  ensureChart('chartSucursal', {
+    type:'bar',
+    data:{ labels, datasets:[{ label:'Ingresos', data:values }]},
+    options:{ indexAxis:'x', plugins:{ legend:{display:false} }, scales:{ x:{ ticks:{ color:'#94a3b8' }}, y:{ ticks:{ color:'#94a3b8' }}} }
+  });
+}
+
+function chartMetodoPago(data){
+  const by = groupBy(data, r=> r.MetodoPago);
+  const labels = Object.keys(by);
+  const values = labels.map(k=> sum(by[k].map(r=> +r.Total || (+r.Precio||0) * (+r.Cantidad||0))));
+  ensureChart('chartMetodo', {
+    type:'doughnut',
+    data:{ labels, datasets:[{ data:values }]},
+    options:{ plugins:{ legend:{ position:'bottom' } } }
+  });
+}
+
+function chartTopProductos(data){
+  const by = groupBy(data, r=> r.Producto);
+  const entries = Object.entries(by).map(([k,arr])=>[k, sum(arr.map(r=> +r.Total || (+r.Precio||0) * (+r.Cantidad||0)))]);
+  entries.sort((a,b)=>b[1]-a[1]);
+  const top = entries.slice(0,10);
+  const labels = top.map(e=>e[0]);
+  const values = top.map(e=>e[1]);
+  ensureChart('chartTopProductos', {
+    type:'bar',
+    data:{ labels, datasets:[{ label:'Ingresos', data:values }]},
+    options:{ indexAxis:'y', plugins:{ legend:{display:false} }, scales:{ x:{ ticks:{ color:'#94a3b8' }}, y:{ ticks:{ color:'#94a3b8' }}} }
+  });
+}
+
+function chartTicketMensual(data){
+  const byMonth = groupBy(data, r=>{
+    const d = parseDate(r.FechaHora);
+    if (isNaN(d)) return 'Fecha inválida';
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+  });
+  const entries = Object.entries(byMonth).filter(([k,_])=>k!=='Fecha inválida').map(([k,arr])=>{
+    const ingresos = sum(arr.map(r=> +r.Total || (+r.Precio||0) * (+r.Cantidad||0)));
+    const ticket = ingresos / arr.length;
+    return [k, ticket];
+  }).sort((a,b)=>a[0].localeCompare(b[0]));
+  const labels = entries.map(e=>e[0]);
+  const values = entries.map(e=>e[1]);
+  ensureChart('chartTicketMensual', {
+    type:'line',
+    data:{ labels, datasets:[{ label:'Ticket promedio', data:values, tension:.25 }]},
+    options:{ plugins:{ legend:{display:true} }, scales:{ x:{ ticks:{ color:'#94a3b8' }}, y:{ ticks:{ color:'#94a3b8' }}} }
+  });
+}
+
+function heatmapDiaHora(data){
+  // Build matrix 7x24 counting sales (not ingresos)
+  const matrix = Array.from({length:7}, ()=>Array.from({length:24}, ()=>0));
+  data.forEach(r=>{
+    const d = parseDate(r.FechaHora);
+    if (!isNaN(d)){
+      const dow = (d.getDay()+6)%7; // Lunes=0
+      const h = d.getHours();
+      matrix[dow][h] += 1;
+    }
+  });
+  const z = matrix;
+  const x = Array.from({length:24}, (_,i)=> String(i).padStart(2,'0')+':00');
+  const y = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+  const dataPlot = [{
+    z, x, y, type:'heatmap', hoverongaps:false
+  }];
+  const layout = {
+    paper_bgcolor:'rgba(0,0,0,0)',
+    plot_bgcolor:'rgba(0,0,0,0)',
+    margin:{l:40,r:10,t:0,b:40},
+    xaxis:{ tickfont:{ color:'#94a3b8' } },
+    yaxis:{ tickfont:{ color:'#94a3b8' } }
+  };
+  Plotly.newPlot('heatmap', dataPlot, layout, {displayModeBar:false, responsive:true});
+}
+
+function updateAll(){
+  computeKPIs(filtered);
+  chartVentasDiarias(filtered);
+  chartCategoria(filtered);
+  chartSucursal(filtered);
+  chartMetodoPago(filtered);
+  chartTopProductos(filtered);
+  chartTicketMensual(filtered);
+  heatmapDiaHora(filtered);
+}
+
+function loadFromJSONText(text){
+  let data = [];
+  try{
+    data = JSON.parse(text);
+    if (!Array.isArray(data)) throw new Error('El JSON debe ser un arreglo de registros.');
+  }catch(e){
+    alert('Error al leer JSON: '+ e.message);
+    return;
+  }
+  // Normalizar claves esperadas
+  const required = ['ClaveVenta','Producto','Categoría','Precio','Cantidad','Total','FechaHora','Vendedor','CorreoCliente','Sucursal','MetodoPago'];
+  const missing = required.filter(k=> !(k in data[0]));
+  if (missing.length){
+    alert('Advertencia: faltan columnas esperadas en el JSON: ' + missing.join(', ') + '\nEl panel intentará funcionar con las disponibles.');
+  }
+  rawData = data;
+  filtered = data.slice();
+  populateFilters(data);
+  // set default date range
+  const dates = data.map(r=> parseDate(r.FechaHora)).filter(d=>!isNaN(d)).sort((a,b)=>a-b);
+  if (dates.length){
+    const f = dates[0].toISOString().slice(0,10);
+    const t = dates.at(-1).toISOString().slice(0,10);
+    document.getElementById('fromDate').value = f;
+    document.getElementById('toDate').value = t;
+  }
+  updateAll();
+  // Prepare download anchors
+  document.getElementById('downloadJSON').href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:'application/json'}));
+  // Serialize current page for download
+  const blob = new Blob([document.documentElement.outerHTML], {type:'text/html'});
+  document.getElementById('downloadPanel').href = URL.createObjectURL(blob);
+}
+
+document.getElementById('fileInput').addEventListener('change', (ev)=>{
+  const file = ev.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => loadFromJSONText(e.target.result);
+  reader.readAsText(file, 'utf-8');
+});
+
+document.getElementById('reset').addEventListener('click', ()=>{
+  ['fromDate','toDate'].forEach(id=> document.getElementById(id).value = '');
+  ['sucursal','categoria','vendedor','metodo'].forEach(id=>{
+    const el = document.getElementById(id);
+    Array.from(el.options).forEach(o=> o.selected=false);
+  });
+  filtered = rawData.slice();
+  updateAll();
+});
+
+['fromDate','toDate','sucursal','categoria','vendedor','metodo'].forEach(id=>{
+  document.getElementById(id).addEventListener('change', applyFilters);
+});
+
+// Demo button loads a tiny embedded sample so the structure is clear
+document.getElementById('loadDemo').addEventListener('click', ()=>{
+  const demo = [
+    {"ClaveVenta":"V-001","Producto":"Playera Básica","Categoría":"Playeras","Precio":199,"Cantidad":2,"Total":398,"FechaHora":"2025-07-01 10:15:00","Vendedor":"Ana","CorreoCliente":"a@x.com","Sucursal":"Centro","MetodoPago":"Tarjeta"},
+    {"ClaveVenta":"V-002","Producto":"Jeans Slim","Categoría":"Pantalones","Precio":799,"Cantidad":1,"Total":799,"FechaHora":"2025-07-01 13:20:00","Vendedor":"Luis","CorreoCliente":"b@x.com","Sucursal":"Centro","MetodoPago":"Efectivo"},
+    {"ClaveVenta":"V-003","Producto":"Sudadera Zip","Categoría":"Sudaderas","Precio":999,"Cantidad":1,"Total":999,"FechaHora":"2025-07-02 18:05:00","Vendedor":"Ana","CorreoCliente":"c@x.com","Sucursal":"Norte","MetodoPago":"Tarjeta"},
+    {"ClaveVenta":"V-004","Producto":"Gorra Logo","Categoría":"Accesorios","Precio":349,"Cantidad":3,"Total":1047,"FechaHora":"2025-07-03 11:40:00","Vendedor":"Marta","CorreoCliente":"d@x.com","Sucursal":"Centro","MetodoPago":"Tarjeta"}
+  ];
+  loadFromJSONText(JSON.stringify(demo));
+});
+</script>
+</body>
+</html>
